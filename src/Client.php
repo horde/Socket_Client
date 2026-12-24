@@ -99,17 +99,7 @@ class Client implements ClientInterface
         }
 
         $error = null;
-        set_error_handler(static function (int $severity, string $message) use (&$error): bool {
-            $error = $message;
-            return true;
-        });
-        try {
-            $result = stream_socket_enable_crypto($this->stream, true, $mode);
-        } finally {
-            restore_error_handler();
-        }
-
-        if ($result === true) {
+        if ($this->enableCrypto($this->stream, $mode, $error)) {
             $this->secure = true;
             $this->capturePeerCertificate();
             $this->emit(new TlsNegotiated(
@@ -282,16 +272,37 @@ class Client implements ClientInterface
     }
 
     /**
+     * Starts TLS on a connected stream.
+     *
+     * @param resource $stream
+     * @param int $method  Bitmask of STREAM_CRYPTO_METHOD_*_CLIENT flags.
+     * @param string|null $error  Set to PHP's warning if there was one.
+     */
+    private function enableCrypto($stream, int $method, ?string &$error): bool
+    {
+        set_error_handler(static function (int $severity, string $message) use (&$error): bool {
+            $error = $message;
+            return true;
+        });
+        try {
+            return stream_socket_enable_crypto($stream, true, $method) === true;
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
      * Establish the socket connection with retry logic.
      */
     protected function connect(): void
     {
-        $conn = match ($this->config->secure) {
-            SecureMode::Ssl => 'ssl://',
-            SecureMode::Tlsv1 => 'tls://',
-            SecureMode::Tls, SecureMode::None => 'tcp://',
+        // TLS is started on a TCP connection instead of connecting with ssl://
+        // or tls://, so that a failed TLS handshake isn't retried.
+        $conn = 'tcp://' . $this->config->host . ':' . $this->config->port;
+        $secure = match ($this->config->secure) {
+            SecureMode::Ssl, SecureMode::Tlsv1 => true,
+            SecureMode::Tls, SecureMode::None => false,
         };
-        $conn .= $this->config->host . ':' . $this->config->port;
 
         $context = array_replace_recursive(
             [
@@ -307,6 +318,11 @@ class Client implements ClientInterface
         if ($this->config->caFile !== null) {
             $context['ssl']['cafile'] = $this->config->caFile;
         }
+
+        // Like ssl:// and tls://, use the crypto_method context option and set
+        // its lowest bit, which stands for the client side. The default is
+        // TLS 1.0 to 1.3.
+        $cryptoMethod = (int) ($context['ssl']['crypto_method'] ?? STREAM_CRYPTO_METHOD_TLS_CLIENT) | 1;
 
         $streamContext = stream_context_create($context);
         $lastErrorNumber = 0;
@@ -335,6 +351,12 @@ class Client implements ClientInterface
             }
 
             if ($stream !== false) {
+                if ($secure && !$this->enableCrypto($stream, $cryptoMethod, $error)) {
+                    fclose($stream);
+                    $lastErrorString = $error ?? 'TLS negotiation failed';
+                    break;
+                }
+
                 $this->stream = $stream;
                 stream_set_timeout($this->stream, $this->config->readTimeout);
                 if (function_exists('stream_set_read_buffer')) {
@@ -343,10 +365,7 @@ class Client implements ClientInterface
                 stream_set_write_buffer($this->stream, 0);
 
                 $this->connected = true;
-                $this->secure = match ($this->config->secure) {
-                    SecureMode::Ssl, SecureMode::Tlsv1 => true,
-                    default => false,
-                };
+                $this->secure = $secure;
 
                 if ($this->secure) {
                     $this->capturePeerCertificate();
