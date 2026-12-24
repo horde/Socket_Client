@@ -21,6 +21,7 @@ use Horde\Socket\Client\Event\SocketEvent;
 use Horde\Socket\Client\Exception\StreamException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use ReflectionProperty;
@@ -188,6 +189,37 @@ class ModernClientTest extends TestCase
         $this->client->close();
         $this->expectException(StreamException::class);
         $this->client->write('data');
+    }
+
+    #[DataProvider('closedConnectionProvider')]
+    public function testWriteThrowsIfConnectionIsClosed(int $written): void
+    {
+        $client = new class ($this->config, ShortWriteStream::open($written)) extends TestableModernClient {
+            public function __construct(ConnectionConfig $config, private $connection)
+            {
+                parent::__construct($config);
+            }
+
+            protected function connect(): void
+            {
+                $this->stream = $this->connection;
+                $this->connected = true;
+            }
+        };
+
+        $client->write('');
+
+        $this->expectException(StreamException::class);
+        $this->expectExceptionMessage('Error writing data to socket');
+        $client->write('data');
+    }
+
+    public static function closedConnectionProvider(): array
+    {
+        return [
+            'nothing written' => [0],
+            'partly written' => [2],
+        ];
     }
 
     // -- PSR-14 event dispatch --

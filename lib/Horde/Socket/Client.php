@@ -243,7 +243,9 @@ class Client
     public function write($data)
     {
         $this->_checkStream();
-        if (@fwrite($this->_stream, $data) === false) {
+        /* If the server closed the connection, fwrite() can also return 0 or
+         * a part of the length. */
+        if (@fwrite($this->_stream, $data) !== strlen($data)) {
             $meta_data = $this->getStatus();
             if (!empty($meta_data['timed_out'])) {
                 throw new Client\Exception('Timed out writing data to socket');
