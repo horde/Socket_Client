@@ -159,10 +159,7 @@ class Client
             } else {
                 $mode = STREAM_CRYPTO_METHOD_TLS_CLIENT;
             }
-            if (@stream_socket_enable_crypto($this->_stream, true, $mode) === true) {
-                $this->_secure = true;
-                return true;
-            }
+            return $this->_enableCrypto($mode);
         }
 
         return false;
@@ -274,17 +271,24 @@ class Client
         $retries = 0
     ) {
         $conn = '';
+        $enable_crypto = false;
         if (strpos((string) $host, '://') === false) {
             switch (strval($secure)) {
                 case 'ssl':
-                case 'sslv2':
-                case 'sslv3':
-                    $conn = $secure . '://';
-                    $this->_secure = true;
+                case 'tlsv1':
+                    /* TLS is started on a TCP connection instead of connecting
+                     * with ssl:// or tls://, so that the retries below don't
+                     * repeat a failed TLS handshake. */
+                    $conn = 'tcp://';
+                    $enable_crypto = true;
                     break;
 
-                case 'tlsv1':
-                    $conn = 'tls://';
+                case 'sslv2':
+                case 'sslv3':
+                    /* These keep their transports: where PHP lacks SSLv2/SSLv3,
+                     * the transports fail, whereas their crypto methods on
+                     * tcp:// would negotiate TLS. */
+                    $conn = $secure . '://';
                     $this->_secure = true;
                     break;
 
@@ -326,6 +330,23 @@ class Client
             throw $e;
         }
 
+        if ($enable_crypto) {
+            /* Like ssl:// and tls://, use the crypto_method context option
+             * and set its lowest bit, which stands for the client side. The
+             * default is TLS 1.0 to 1.3. */
+            $mode = intval($context['ssl']['crypto_method'] ?? STREAM_CRYPTO_METHOD_TLS_CLIENT) | 1;
+            if (!$this->_enableCrypto($mode, $error)) {
+                fclose($this->_stream);
+                $this->_stream = null;
+
+                $e = new Client\Exception(
+                    'Error connecting to server.'
+                );
+                $e->details = $error ?? 'TLS handshake failed.';
+                throw $e;
+            }
+        }
+
         stream_set_timeout($this->_stream, (int) $timeout);
 
         if (function_exists('stream_set_read_buffer')) {
@@ -334,6 +355,29 @@ class Client
         stream_set_write_buffer($this->_stream, 0);
 
         $this->_connected = true;
+    }
+
+    /**
+     * Starts TLS on the connected stream.
+     *
+     * @param integer $mode   Bitmask of STREAM_CRYPTO_METHOD_*_CLIENT flags.
+     * @param string &$error  Set to PHP's warning if there was one.
+     *
+     * @return boolean  Whether TLS was successfully started.
+     */
+    protected function _enableCrypto($mode, &$error = null)
+    {
+        set_error_handler(static function ($errno, $errstr) use (&$error) {
+            $error = $errstr;
+            return true;
+        });
+        try {
+            $this->_secure = stream_socket_enable_crypto($this->_stream, true, $mode) === true;
+        } finally {
+            restore_error_handler();
+        }
+
+        return $this->_secure;
     }
 
     /**

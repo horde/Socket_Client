@@ -18,6 +18,7 @@ use Horde\Socket\Client\SecureMode;
 use Horde\Socket\Client\StreamStatus;
 use Horde\Socket\Client\Event\ConnectionClosed;
 use Horde\Socket\Client\Event\SocketEvent;
+use Horde\Socket\Client\Exception\ConnectionException;
 use Horde\Socket\Client\Exception\StreamException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -78,6 +79,34 @@ class ModernClientTest extends TestCase
         $client = new TestableModernClient($config);
         $this->assertTrue($client->isSecure());
         $client->close();
+    }
+
+    // -- Connecting --
+
+    public function testFailedTlsHandshakeIsNotRetried(): void
+    {
+        // The kernel accepts the connections, but nothing answers them.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        [$host, $port] = explode(':', stream_socket_get_name($server, false));
+
+        try {
+            new Client(new ConnectionConfig($host, (int) $port, SecureMode::Ssl, connectTimeout: 1));
+            $this->fail('The TLS handshake must fail.');
+        } catch (ConnectionException $e) {
+            $this->assertNotEmpty($e->details);
+        }
+
+        $this->assertSame(1, $this->countConnections($server));
+    }
+
+    private function countConnections($server): int
+    {
+        $count = 0;
+        while (@stream_socket_accept($server, 0)) {
+            ++$count;
+        }
+
+        return $count;
     }
 
     // -- Clone and serialization prevention --
