@@ -254,7 +254,9 @@ class Client implements ClientInterface
             restore_error_handler();
         }
 
-        if ($result === false) {
+        /* If the server closed the connection, fwrite() can also return 0 or
+         * a part of the length. */
+        if ($result !== strlen($data)) {
             $status = StreamStatus::fromMetadata(stream_get_meta_data($this->stream));
             if ($status->timedOut) {
                 throw new TimeoutException($error ?? 'Timed out writing data to socket');
