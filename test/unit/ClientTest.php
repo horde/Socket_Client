@@ -15,6 +15,7 @@ use Horde\Socket\Client;
 use Horde\Socket\Client\Exception;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 
@@ -188,6 +189,32 @@ class ClientTest extends TestCase
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Not connected');
         $this->client->write('data');
+    }
+
+    #[DataProvider('closedConnectionProvider')]
+    public function testWriteThrowsIfConnectionIsClosed(int $written): void
+    {
+        $client = new class (ShortWriteStream::open($written)) extends TestableClient {
+            public function __construct($stream)
+            {
+                $this->_stream = $stream;
+                $this->_connected = true;
+            }
+        };
+
+        $client->write('');
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Error writing data to socket');
+        $client->write('data');
+    }
+
+    public static function closedConnectionProvider(): array
+    {
+        return [
+            'nothing written' => [0],
+            'partly written' => [2],
+        ];
     }
 
     /**
