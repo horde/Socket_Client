@@ -60,6 +60,34 @@ class ClientTest extends TestCase
         $this->assertNull($this->client->nonexistent);
     }
 
+    // -- Connecting --
+
+    public function testFailedTlsHandshakeIsNotRetried(): void
+    {
+        // The kernel accepts the connections, but nothing answers them.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        [$host, $port] = explode(':', stream_socket_get_name($server, false));
+
+        try {
+            new Client($host, (int) $port, 1, 'ssl');
+            $this->fail('The TLS handshake must fail.');
+        } catch (Exception $e) {
+            $this->assertNotEmpty($e->details);
+        }
+
+        $this->assertSame(1, $this->countConnections($server));
+    }
+
+    private function countConnections($server): int
+    {
+        $count = 0;
+        while (@stream_socket_accept($server, 0)) {
+            ++$count;
+        }
+
+        return $count;
+    }
+
     // -- Clone and serialization prevention --
 
     public function testCloneThrowsLogicException(): void
