@@ -298,8 +298,9 @@ class Client implements ClientInterface
      */
     protected function connect(): void
     {
-        // TLS is started on a TCP connection instead of connecting with ssl://
-        // or tls://, so that a failed TLS handshake isn't retried.
+        // With ssl:// and tls://, PHP reports a failed TLS handshake with error
+        // code 0, like an error that is worth a retry. So connect with TCP and
+        // start TLS afterwards.
         $conn = 'tcp://' . $this->config->host . ':' . $this->config->port;
         $secure = match ($this->config->secure) {
             SecureMode::Ssl, SecureMode::Tlsv1 => true,

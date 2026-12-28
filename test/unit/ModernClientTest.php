@@ -93,7 +93,7 @@ class ModernClientTest extends TestCase
             new Client(new ConnectionConfig($host, (int) $port, SecureMode::Ssl, connectTimeout: 1));
             $this->fail('The TLS handshake must fail.');
         } catch (ConnectionException $e) {
-            $this->assertNotEmpty($e->details);
+            $this->assertStringContainsString('SSL', $e->details);
         }
 
         $this->assertSame(1, $this->countConnections($server));
@@ -102,7 +102,10 @@ class ModernClientTest extends TestCase
     private function countConnections($server): int
     {
         $count = 0;
-        while (@stream_socket_accept($server, 0)) {
+        $read = [$server];
+        $write = $except = null;
+        while (stream_select($read, $write, $except, 0)) {
+            stream_socket_accept($server);
             ++$count;
         }
 
