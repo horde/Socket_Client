@@ -30,17 +30,20 @@ dependencies:
     php: ^8.1
     composer:
       horde/exception: ^3
+      psr/event-dispatcher: ^1
   optional:
     ext:
       openssl: '*'
     composer:
-      psr/event-dispatcher: ^1
       horde/eventdispatcher: ^1
 autoload:
   classmap:
     - lib/
   psr-4:
     Horde\Socket\Client\: src/
+autoload-dev:
+  psr-4:
+    Horde\Socket\Client\Test\Unit\: test/unit/
 keywords:
   - network
   - raw
