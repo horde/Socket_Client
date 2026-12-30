@@ -22,13 +22,13 @@ namespace Horde\Socket\Client;
  *
  * Replaces the raw associative array returned by stream_get_meta_data().
  */
-final readonly class StreamStatus
+final class StreamStatus
 {
     public function __construct(
-        public bool $timedOut,
-        public bool $blocked,
-        public bool $eof,
-        public int $unreadBytes,
+        public readonly bool $timedOut,
+        public readonly bool $blocked,
+        public readonly bool $eof,
+        public readonly int $unreadBytes,
     ) {}
 
     /**
